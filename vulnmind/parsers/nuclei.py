@@ -25,6 +25,17 @@ from vulnmind.parsers.base import BaseParser, Finding, make_finding_id, make_tim
 
 CVE_PATTERN = re.compile(r"CVE-\d{4}-\d{4,7}", re.IGNORECASE)
 
+_TEMPLATE_KEYS = ("template-id", "templateID", "TemplateID")
+_CONTEXT_KEYS = ("info", "Info", "matched-at", "matchedAt", "matched", "Matched", "host", "Host")
+
+
+def _is_result(event: Any) -> bool:
+    return (
+        isinstance(event, dict)
+        and any(key in event for key in _TEMPLATE_KEYS)
+        and any(key in event for key in _CONTEXT_KEYS)
+    )
+
 
 class NucleiParser(BaseParser):
     """Parses Nuclei JSONL output into Finding objects."""
@@ -39,7 +50,7 @@ class NucleiParser(BaseParser):
                 continue
             try:
                 event = json.loads(line)
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):
                 # A long record may be cut off by the preview boundary.
                 lower = line.lower()
                 if (
@@ -50,12 +61,8 @@ class NucleiParser(BaseParser):
                     return True
                 continue
 
-            if isinstance(event, dict):
-                keys = set(event)
-                if keys & {"template-id", "templateID", "TemplateID"} and keys & {
-                    "info", "Info", "matched-at", "matchedAt", "matched", "Matched",
-                }:
-                    return True
+            if _is_result(event):
+                return True
         return False
 
     def parse(self, file_path: Path, content: str) -> list:
@@ -70,10 +77,10 @@ class NucleiParser(BaseParser):
 
             try:
                 event = json.loads(line)
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):
                 continue
 
-            if not isinstance(event, dict):
+            if not _is_result(event):
                 continue
 
             # Nuclei can emit failed matcher-status rows when explicitly asked.
@@ -89,7 +96,7 @@ class NucleiParser(BaseParser):
 
     def _event_to_finding(self, file_path: Path, event: dict) -> Optional[Finding]:
         info = _dict(_get(event, "info", "Info"))
-        template_id = _string(_get(event, "template-id", "templateID", "TemplateID"))
+        template_id = _string(_get(event, *_TEMPLATE_KEYS))
         template_path = _string(_get(event, "template-path", "templatePath", "TemplatePath"))
         name = _string(_get(info, "name", "Name"))
         severity = _string(_get(info, "severity", "Severity")).lower()
@@ -190,9 +197,9 @@ def _dict(value: Any) -> dict:
 def _string(value: Any) -> str:
     if value is None:
         return ""
-    if isinstance(value, str):
-        return value.strip()
-    return str(value).strip()
+    # JSON can decode lone surrogate escapes that cannot be written as UTF-8.
+    text = str(value).strip()
+    return re.sub(r"[\ud800-\udfff]", "\ufffd", text)
 
 
 def _strings(value: Any) -> list[str]:

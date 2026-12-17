@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<NessusClientData_v2>
+  <Report name="Sample asset inventory">
+    <ReportHost name="gateway.example">
+      <HostProperties><tag name="host-ip">192.0.2.10</tag></HostProperties>
+      <ReportItem port="22" svc_name="ssh" protocol="tcp" severity="3" pluginID="900001" pluginName="Example SSH finding">
+        <description>Example SSH package requires a vendor update.</description>
+        <solution>Apply the vendor update.</solution>
+        <plugin_output>Package: example-ssh
+Observed value: 1 &lt; 2</plugin_output>
+        <cvss3_base_score>7.5</cvss3_base_score>
+        <cve>CVE-2099-1234</cve>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="2001:0db8::1">
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="900002" pluginName="Asset inventory">
+        <synopsis>Host-level observation.</synopsis>
+      </ReportItem>
+    </ReportHost>
+  </Report>
+</NessusClientData_v2>

@@ -40,14 +40,14 @@ jobs:
       - name: Build and inspect wheel
         run: |
           python -m build
-          python tools/check_artifacts.py dist --version 0.6.2
+          python tools/check_artifacts.py dist --version 0.7.0
 
       - name: Test installed wheel outside source checkout
         run: |
           python -m venv "$RUNNER_TEMP/vulnmind-wheel"
           "$RUNNER_TEMP/vulnmind-wheel/bin/python" -m pip install dist/*.whl
           cd "$RUNNER_TEMP"
-          "$RUNNER_TEMP/vulnmind-wheel/bin/python" "$GITHUB_WORKSPACE/tools/check_installed.py" "$GITHUB_WORKSPACE/tests" --version 0.6.2
+          "$RUNNER_TEMP/vulnmind-wheel/bin/python" "$GITHUB_WORKSPACE/tools/check_installed.py" "$GITHUB_WORKSPACE/tests" --version 0.7.0
 
   published-tag:
     name: Published tag installation

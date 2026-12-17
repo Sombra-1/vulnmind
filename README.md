@@ -4,8 +4,8 @@
 
 ### Scanner output. Clear priorities. Evidence you can review.
 
-Analyze **nmap · Nuclei · Nikto · Metasploit** output with offline CVE matching,
-explicit confidence, exploit intelligence, and shareable reports.
+Analyze **nmap · Nuclei · Nikto · Nessus · Metasploit** output with offline CVE matching,
+explicit confidence, exploit intelligence, and portable reports.
 
 [![Release](https://img.shields.io/github/v/release/Sombra-1/vulnmind?style=flat-square&color=39c5cf)](https://github.com/Sombra-1/vulnmind/releases/latest)
 [![CI](https://github.com/Sombra-1/vulnmind/actions/workflows/ci.yml/badge.svg)](https://github.com/Sombra-1/vulnmind/actions/workflows/ci.yml)
@@ -20,14 +20,14 @@ explicit confidence, exploit intelligence, and shareable reports.
 
 | Understand the evidence | Prioritize with context | Take the next step |
 | :--- | :--- | :--- |
-| Preserve scanner observations and distinguish reported CVEs from product/version matches. | See CVSS, CISA KEV, public exploit references, and Metasploit signals separately. | Get remediation guidance and follow-up commands; export JSON and PDF. |
+| Preserve scanner observations and distinguish reported CVEs from product/version matches. | See CVSS, CISA KEV, public exploit references, and Metasploit signals separately. | Get remediation guidance and follow-up commands. Export JSON, SARIF, PDF, or HTML. |
 
 ## Quick start
 
 Install with [pipx](#install), then analyze an existing scan:
 
 ```bash
-pipx install "vulnmind @ https://github.com/Sombra-1/vulnmind/archive/refs/tags/v0.6.2.tar.gz"
+pipx install "vulnmind @ https://github.com/Sombra-1/vulnmind/archive/refs/tags/v0.7.0.tar.gz"
 vulnmind analyze scan.xml
 ```
 
@@ -42,19 +42,16 @@ vulnmind analyze scan.xml --deep
 vulnmind analyze scan.xml --format json --report pdf --output report.pdf > findings.json
 ```
 
-**No API key required.** Finding analysis runs offline by default. `--deep` refreshes external intelligence; `--enrich` enables optional Groq analysis. Normal text output may separately check GitHub for a release; JSON output never checks.
+**No API key required.** Finding analysis runs offline by default. `--deep` refreshes external intelligence; `--enrich` enables optional Groq analysis. Normal text output may separately check GitHub for a release; JSON and SARIF output skip release checks.
 
 <img src="docs/assets/vulnmind-demo.gif" alt="VulnMind analyzing sanitized local scanner output" width="100%">
 
 <details>
-<summary><strong>New in v0.6.2 — reliability and maintenance</strong></summary>
+<summary><strong>New in v0.7.0</strong></summary>
 
-- **Cache health:** inspect freshness, corruption, and failed release checks without network access.
-- **Evidence accuracy:** reject mismatched NVD records and preserve separate TCP/UDP NSE findings.
-- **Reliable output:** display scanner text literally; produce JSON and PDF together; handle report-write failures clearly.
-- **Durable caches:** atomic, owner-only writes with interrupted-write coverage for all four caches.
-- **Maintenance tooling:** validate bundled Metasploit paths against pinned Rapid7 metadata.
-- **Release checks:** expand CI to Python 3.10–3.14 and include regression fixtures in the source distribution.
+- Import Nessus XML with scanner-reported severity, CVSS, CVEs, remediation, and plugin output.
+- Export network findings as SARIF 2.1.0 or a standalone HTML report.
+- Use `--deduplicate` to correlate matching nmap and Nessus service findings with both scanners’ original evidence.
 
 </details>
 
@@ -65,14 +62,14 @@ vulnmind analyze scan.xml --format json --report pdf --output report.pdf > findi
 The recommended install uses pipx, which keeps VulnMind in an isolated environment:
 
 ```bash
-pipx install "vulnmind @ https://github.com/Sombra-1/vulnmind/archive/refs/tags/v0.6.2.tar.gz"
+pipx install "vulnmind @ https://github.com/Sombra-1/vulnmind/archive/refs/tags/v0.7.0.tar.gz"
 ```
 
 Or use pip inside a virtual environment:
 
 ```bash
 python -m venv .venv
-./.venv/bin/python -m pip install "vulnmind @ https://github.com/Sombra-1/vulnmind/archive/refs/tags/v0.6.2.tar.gz"
+./.venv/bin/python -m pip install "vulnmind @ https://github.com/Sombra-1/vulnmind/archive/refs/tags/v0.7.0.tar.gz"
 ```
 
 VulnMind is currently distributed through GitHub Releases rather than PyPI.
@@ -158,18 +155,24 @@ vulnmind analyze scan.xml --deep --enrich
 
 `--enrich` adds AI explanations, remediation steps, more specific commands, and false positive assessment.
 
-### PDF report
+### PDF and HTML reports
 
 ```bash
 vulnmind analyze scan.xml --report pdf
 vulnmind analyze scan.xml --enrich --report pdf --output pentest_report.pdf
+vulnmind analyze scan.nessus --report html --output findings.html
 ```
+
+HTML reports open directly in a browser and include expandable scanner evidence. The default filename is `vulnmind_report.html`.
 
 ### Machine-readable output
 
 ```bash
 vulnmind analyze scan.xml --format json > findings.json
+vulnmind analyze scan.nessus --format sarif > findings.sarif
 ```
+
+SARIF uses logical network locations such as `example.test:443/tcp`. GitHub code scanning requires source locations to display annotations. Use this export with SARIF consumers that support logical locations. [GitHub SARIF location requirements](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support#physicallocation-object)
 
 Exploit-intelligence fields are always present with stable types, even when no cache or network data is available:
 
@@ -182,6 +185,14 @@ Exploit-intelligence fields are always present with stable types, even when no c
 | `exploit_confidence` | string | Best source: `cisa-kev`, `metasploit-module`, `exploitdb-cve`, or `none` |
 | `exploit_references` | array of strings | At most five supporting source URLs or module IDs |
 
+### Cross-scanner deduplication
+
+```bash
+vulnmind analyze scan.xml scan.nessus --deduplicate --format json
+```
+
+A merge requires one nmap observation and one Nessus observation with the same host, port, protocol, supported non-web service, and single scanner-reported CVE. Multiple findings from one scanner on that endpoint, host aliases, and web findings stay separate. Merged JSON findings include both original records in `observations`. HTML shows both original evidence blocks.
+
 ### Cache health
 
 ```bash
@@ -193,7 +204,7 @@ Inspect NVD, CISA KEV, ExploitDB, and release-check caches without making reques
 
 ### Updates
 
-Normal text-mode runs make a short GitHub Releases check at most once per day and show a notice when a newer version exists. The check overlaps analysis and waits no more than a brief bounded grace period at the end. JSON mode never checks. Disable or re-enable automatic checks with `vulnmind config set-update-checks off|on`, or set `VULNMIND_UPDATE_CHECKS=off`. To check or update explicitly:
+Normal text-mode runs make a short GitHub Releases check at most once per day and show a notice when a newer version exists. The check overlaps analysis and waits no more than a brief bounded grace period at the end. JSON and SARIF modes skip release checks. Disable or re-enable automatic checks with `vulnmind config set-update-checks off|on`, or set `VULNMIND_UPDATE_CHECKS=off`. To check or update explicitly:
 
 ```bash
 vulnmind update --check-only
@@ -217,14 +228,14 @@ On macOS, use `shasum -a 256 --check SHA256SUMS`. Checksums apply to the attache
 
 #### Manual rollback
 
-To return a pipx installation to v0.6.1:
+To return a pipx installation to v0.6.2:
 
 ```bash
-pipx install --force "vulnmind @ https://github.com/Sombra-1/vulnmind/archive/refs/tags/v0.6.1.tar.gz"
+pipx install --force "vulnmind @ https://github.com/Sombra-1/vulnmind/archive/refs/tags/v0.6.2.tar.gz"
 vulnmind --version
 ```
 
-For a virtualenv installation, run its `python -m pip install --force-reinstall "vulnmind @ https://github.com/Sombra-1/vulnmind/archive/refs/tags/v0.6.1.tar.gz"`, then its `vulnmind --version`. Keep any custom `PIPX_HOME` setting when using pipx. For source checkouts, preserve local work and check out the desired tag in a separate worktree; use your package manager's downgrade procedure for system packages. Config and caches remain under `~/.vulnmind`; v0.6.2 adds no config or finding-schema migration. Existing TCP finding IDs remain unchanged; UDP NSE IDs now include the protocol to prevent collisions.
+For a virtualenv installation, run its `python -m pip install --force-reinstall "vulnmind @ https://github.com/Sombra-1/vulnmind/archive/refs/tags/v0.6.2.tar.gz"`, then its `vulnmind --version`. Keep any custom `PIPX_HOME` setting when using pipx. For source checkouts, preserve local work and check out the desired tag in a separate worktree; use your package manager's downgrade procedure for system packages. Config and caches remain under `~/.vulnmind`.
 
 ---
 
@@ -238,6 +249,7 @@ For a virtualenv installation, run its `python -m pip install --force-reinstall 
 | Nuclei | JSONL | `-jsonl -o nuclei.jsonl` |
 | nikto | Text | `-o scan.txt` |
 | Metasploit | Console log | `spool console.log` inside msfconsole |
+| Nessus | Nessus v2 XML | Export as `.nessus` |
 
 VulnMind auto-detects the format — no need to specify it.
 
@@ -270,7 +282,7 @@ tools/demo/verify_media.sh
 
 ## Features
 
-- Parse **nmap** XML and text output, **Nuclei** JSONL, **nikto** output, **Metasploit** console logs
+- Parse **nmap** XML and text output, **Nuclei** JSONL, **nikto** output, **Metasploit** console logs, and **Nessus** XML
 - Offline CVE knowledge base — instant, no internet required
 - **Live NVD lookups** in `--deep` mode — official CVSS scores from nvd.nist.gov
 - **CISA KEV intelligence** — distinguishes CVEs known to be exploited in the wild
@@ -284,9 +296,9 @@ tools/demo/verify_media.sh
 - Suggested shell commands targeting your actual scan host
 - Metasploit module paths + active module tracking in msfconsole logs
 - False positive likelihood assessment
-- Multi-file analysis with automatic deduplication
+- Multi-file analysis with optional cross-scanner deduplication
 - PDF report generation (cover page, executive summary table, per-finding detail sections)
-- JSON output for piping and CI integration
+- Standalone HTML reports and JSON or SARIF output for downstream processing
 - Bounded GitHub release notices and an explicit `vulnmind update` command
 
 ---
@@ -301,9 +313,10 @@ vulnmind analyze <files> [OPTIONS]
 
   --deep            Refresh NVD, CISA KEV, and ExploitDB intelligence
   --enrich          AI analysis via Groq API (free tier)
-  --report pdf      Generate a PDF report
-  --output PATH     Output filename for the PDF (default: vulnmind_report.pdf)
-  --format text|json  Output format (default: text)
+  --report pdf|html    Generate a PDF or standalone HTML report
+  --output PATH       Report filename (defaults to vulnmind_report.pdf or vulnmind_report.html)
+  --format text|json|sarif  Output format (default: text)
+  --deduplicate       Merge matching nmap and Nessus service findings
 
 vulnmind scan <target> [OPTIONS]          # new in v0.4.0 — runs nmap for you
 
@@ -359,10 +372,10 @@ python -m venv .venv
 
 The GitHub Actions workflow runs the same suite on Python 3.10–3.14,
 then builds and installs the wheel in a fresh virtualenv outside the checkout.
-It checks all five sample formats, JSON fields, bundled KB access, and PDF output.
+It checks all six sample formats, JSON and SARIF fields, bundled KB access, and PDF and HTML output.
 Tag pushes also test installation directly from the exact published GitHub tag
 archive on Python 3.10. The smoke checks can be repeated with
-`/path/to/fresh/venv/bin/python tools/check_installed.py tests --version 0.6.2`.
+`/path/to/fresh/venv/bin/python tools/check_installed.py tests --version 0.7.0`.
 
 ### Validate bundled Metasploit paths
 
@@ -386,15 +399,21 @@ Published wheels and source distributions include `SHA256SUMS`. Source distribut
 
 ## Planned updates
 
-- **v0.7.0 priorities:** SARIF export, Nessus import, standalone HTML reports, and conservative cross-tool deduplication that retains each scanner's evidence.
-- **Maintenance follow-up:** persist per-source refresh outcomes, evaluate signed provenance and its installer verification policy, and broaden real pipx/platform update testing.
-- **Later:** scan comparisons, engagement policy files, and broader CPE-based matching with explicit accuracy tests.
+- **v0.7.1 proposal:** test larger Nessus exports and installer upgrades across more environments. Persist the last refresh outcome per intelligence source in offline cache diagnostics.
+- **v0.8.0 proposal:** add comparisons between saved findings to identify new, resolved, and changed issues. Evaluate signed release artifacts and an installer verification policy.
 
 These are evaluation priorities, not committed release dates. Matching accuracy, offline behavior, and stable JSON remain the release gates.
 
 ---
 
 ## Changelog
+
+### v0.7.0
+
+- Added Nessus v2 XML import, standalone HTML reports, and SARIF 2.1.0 output.
+- Added opt-in nmap and Nessus deduplication with original scanner records.
+- Prevented report output from overwriting an input scan.
+- Handled malformed Unicode in Nuclei JSONL and corrected priority attribution when NVD data is unavailable or its score differs from the scanner score.
 
 ### v0.6.2
 

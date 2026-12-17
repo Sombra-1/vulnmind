@@ -2,8 +2,8 @@
 cli.py — Entry point for VulnMind.
 
 Command structure:
-  vulnmind analyze <files> [--enrich] [--deep] [--report pdf] [--output path] [--format text|json]
-  vulnmind scan <target>   [-p ports] [--nmap-args "..."] [--enrich] [--deep] [--report pdf] [--output path] [--format text|json]
+  vulnmind analyze <files> [--enrich] [--deep] [--report pdf|html] [--output path] [--format text|json|sarif]
+  vulnmind scan <target>   [-p ports] [--nmap-args "..."] [--enrich] [--deep] [--report pdf|html] [--output path] [--format text|json|sarif]
   vulnmind update [--check-only]
   vulnmind config set-key <api-key>
   vulnmind config set-update-checks <on|off>
@@ -11,7 +11,9 @@ Command structure:
   vulnmind config clear
 """
 
+import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 import click
@@ -28,13 +30,13 @@ console = Console()
 
 
 def print_banner():
-    """Print the VulnMind + Sombra-1 banner. Suppressed in JSON mode."""
+    """Print the VulnMind + Sombra-1 banner."""
     console.print(render_banner(use_color=True))
 
 
 def _print_error(message: str, output_format: str) -> None:
     """Keep machine-readable stdout clean while retaining useful diagnostics."""
-    if output_format == "json":
+    if output_format != "text":
         click.echo(message, err=True)
     else:
         console.print(message, markup=False)
@@ -77,10 +79,9 @@ def cache():
 @click.option("--format", "output_format", type=click.Choice(["text", "json"]), default="text")
 def cache_status_command(output_format):
     """Show cache freshness, corruption, and failed release checks."""
-    import json
     from vulnmind.diagnostics import cache_status
     result = cache_status()
-    if output_format == "json":
+    if output_format != "text":
         click.echo(json.dumps(result, indent=2))
     else:
         from rich.table import Table
@@ -107,15 +108,14 @@ def cache_status_command(output_format):
 )
 @click.option(
     "--report",
-    type=click.Choice(["pdf"]),
+    type=click.Choice(["pdf", "html"]),
     default=None,
-    help="Generate a PDF report.",
+    help="Generate a PDF or standalone HTML report.",
 )
 @click.option(
     "--output",
-    default="vulnmind_report.pdf",
-    show_default=True,
-    help="Output filename for the PDF report.",
+    default=None,
+    help="Report filename (defaults to vulnmind_report.pdf or vulnmind_report.html).",
 )
 @click.option(
     "--enrich",
@@ -131,12 +131,16 @@ def cache_status_command(output_format):
 )
 @click.option(
     "--format", "output_format",
-    type=click.Choice(["text", "json"]),
+    type=click.Choice(["text", "json", "sarif"]),
     default="text",
     show_default=True,
-    help="Output format. Use 'json' for machine-readable output.",
+    help="Terminal output, JSON, or SARIF 2.1.0.",
 )
-def analyze(files: tuple, report: str | None, output: str, enrich: bool, deep: bool, output_format: str):
+@click.option("--deduplicate", is_flag=True, help="Merge matching nmap and Nessus service findings.")
+def analyze(
+    files: tuple, report: str | None, output: str | None, enrich: bool, deep: bool,
+    output_format: str, deduplicate: bool,
+):
     """
     Analyze one or more scanner output files.
 
@@ -146,6 +150,7 @@ def analyze(files: tuple, report: str | None, output: str, enrich: bool, deep: b
       nmap -oN scan.nmap   (text output)
       nuclei -jsonl -o nuclei.jsonl
       nikto -o scan.txt    (nikto output)
+      Nessus .nessus XML and Metasploit console logs
 
     \b
     Examples:
@@ -164,6 +169,7 @@ def analyze(files: tuple, report: str | None, output: str, enrich: bool, deep: b
         deep=deep,
         output_format=output_format,
         show_banner=True,
+        deduplicate=deduplicate,
     )
 
 
@@ -186,15 +192,14 @@ def analyze(files: tuple, report: str | None, output: str, enrich: bool, deep: b
 )
 @click.option(
     "--report",
-    type=click.Choice(["pdf"]),
+    type=click.Choice(["pdf", "html"]),
     default=None,
-    help="Generate a PDF report.",
+    help="Generate a PDF or standalone HTML report.",
 )
 @click.option(
     "--output",
-    default="vulnmind_report.pdf",
-    show_default=True,
-    help="Output filename for the PDF report.",
+    default=None,
+    help="Report filename (defaults to vulnmind_report.pdf or vulnmind_report.html).",
 )
 @click.option(
     "--enrich",
@@ -210,17 +215,17 @@ def analyze(files: tuple, report: str | None, output: str, enrich: bool, deep: b
 )
 @click.option(
     "--format", "output_format",
-    type=click.Choice(["text", "json"]),
+    type=click.Choice(["text", "json", "sarif"]),
     default="text",
     show_default=True,
-    help="Output format. Use 'json' for machine-readable output.",
+    help="Terminal output, JSON, or SARIF 2.1.0.",
 )
 def scan(
     target: str,
     ports: str | None,
     nmap_args: str,
     report: str | None,
-    output: str,
+    output: str | None,
     enrich: bool,
     deep: bool,
     output_format: str,
@@ -265,9 +270,8 @@ def scan(
         )
         sys.exit(1)
 
-    # Run nmap — stderr streams to terminal in text mode so user sees progress.
-    # In JSON mode we silence nmap so the JSON output stays clean.
-    quiet = output_format == "json"
+    # Run nmap with terminal progress in text mode.
+    quiet = output_format != "text"
     if output_format == "text":
         console.print(f"[dim]Running nmap against[/dim] [bold]{target}[/bold]...")
 
@@ -381,11 +385,12 @@ def update_command(check_only: bool):
 def _run_pipeline(
     file_paths: list[Path],
     report: str | None,
-    output: str,
+    output: str | None,
     enrich: bool,
     deep: bool,
     output_format: str,
     show_banner: bool,
+    deduplicate: bool = False,
 ) -> None:
     """
     Parse → match → [NVD] → exploit intelligence → [AI] → render.
@@ -399,7 +404,7 @@ def _run_pipeline(
     cfg = Config.load()
 
     # Text output can check for releases unless the user opts out. Parsing and
-    # matching overlap the bounded request; JSON mode never performs this check.
+    # matching overlap the bounded request; Structured output never performs this check.
     update_check_started = (
         output_format == "text" and cfg.update_checks_enabled
     )
@@ -409,7 +414,7 @@ def _run_pipeline(
 
     # Only check for API key if --enrich was requested
     if enrich and not cfg.groq_api_key:
-        if output_format == "json":
+        if output_format != "text":
             _print_error(
                 "No API key configured. Run: vulnmind config set-key <your-key>",
                 output_format,
@@ -431,17 +436,16 @@ def _run_pipeline(
     try:
         # Load the complete set in one call so cross-file IDs share one dedupe
         # set. Calling load_files once per input silently reset deduplication.
-        all_findings = load_files(file_paths)
+        all_findings = load_files(file_paths, preserve_evidence=deduplicate)
     except Exception as e:
         _print_error(f"Error parsing scanner input: {e}", output_format)
         sys.exit(1)
 
     if not all_findings:
-        if report == "pdf":
-            _save_pdf([], output, output_format)
-        if output_format == "json":
-            import json as _json
-            sys.stdout.write(_json.dumps([]) + "\n")
+        if report:
+            _save_report([], report, output, output_format, file_paths)
+        if output_format != "text":
+            _write_findings([], output_format)
         else:
             console.print(Panel(
                 "No findings were extracted from the provided file(s).\n\n"
@@ -458,6 +462,9 @@ def _run_pipeline(
 
     # --- Knowledge base match (always runs, offline) ---
     findings = match_findings(all_findings)
+    if deduplicate:
+        from vulnmind.dedup import merge_observations
+        findings = merge_observations(all_findings, findings)
 
     # --- NVD live CVE lookup (if --deep) ---
     if deep:
@@ -477,20 +484,14 @@ def _run_pipeline(
             findings,
             cfg,
             deep=deep,
-            quiet=output_format == "json",
+            quiet=output_format != "text",
         )
 
-    if report == "pdf":
-        _save_pdf(findings, output, output_format)
+    if report:
+        _save_report(findings, report, output, output_format, file_paths)
 
-    # --- JSON output ---
-    if output_format == "json":
-        import json as _json
-        import dataclasses
-        # Bypass Rich console — it word-wraps long strings and corrupts JSON
-        sys.stdout.write(_json.dumps(
-            [dataclasses.asdict(f) for f in findings], indent=2, default=str
-        ) + "\n")
+    if output_format != "text":
+        _write_findings(findings, output_format)
         return
 
     # --- Display ---
@@ -501,13 +502,41 @@ def _run_pipeline(
         _show_update_notice()
 
 
-def _save_pdf(findings, output, output_format):
-    """Write a requested report before emitting JSON, with clean error output."""
-    from vulnmind.report import generate_pdf
+def _write_findings(findings, output_format):
+    if output_format == "sarif":
+        from vulnmind.sarif import build_sarif
+        payload = build_sarif(findings)
+    else:
+        payload = []
+        for finding in findings:
+            record = asdict(finding)
+            if record["observations"]:
+                for observation in record["observations"]:
+                    observation.pop("observations")
+            else:
+                record.pop("observations")
+            payload.append(record)
+    sys.stdout.write(json.dumps(payload, indent=2, default=str) + "\n")
+
+
+def _save_report(findings, report, output, output_format, file_paths):
+    """Write the report before emitting machine-readable output."""
+    output = output or f"vulnmind_report.{report}"
+    destination = Path(output)
     try:
-        generate_pdf(findings, output)
+        for source in file_paths:
+            if destination.resolve() == source.resolve() or (
+                destination.exists() and destination.samefile(source)
+            ):
+                raise ValueError("The report would overwrite an input scan file.")
+        if report == "pdf":
+            from vulnmind.report import generate_pdf
+            generate_pdf(findings, output)
+        else:
+            from vulnmind.html_report import generate_html
+            generate_html(findings, output)
     except Exception as exc:
-        _print_error(f"Could not generate PDF report: {exc}", output_format)
+        _print_error(f"Could not generate {report.upper()} report: {exc}", output_format)
         raise click.exceptions.Exit(1) from exc
     if output_format == "text":
         console.print(f"\n[green]Report saved:[/green] {escape(output)}")
@@ -539,7 +568,7 @@ def _nvd_enrich(findings: list, output_format: str) -> list:
     if not unique_cves:
         return findings
 
-    if output_format == "json":
+    if output_format != "text":
         # No progress bar in JSON mode
         return enrich_with_nvd(findings)
 
@@ -576,7 +605,7 @@ def _exploit_intel_enrich(
     """Apply offline caches and optionally refresh KEV/ExploitDB data."""
     from vulnmind.enrichers import enrich_with_exploit_intelligence
 
-    if output_format == "json" or not allow_network:
+    if output_format != "text" or not allow_network:
         return enrich_with_exploit_intelligence(
             findings,
             allow_network=allow_network,
@@ -701,6 +730,10 @@ def display_finding_panel(finding):
     lines.append(f"[dim]Target:[/dim] [bold]{escape(target)}[/bold]{service_str}")
     confidence = (finding.confidence or "weak").replace("-", " ").title()
     lines.append(f"[dim]Confidence:[/dim] [bold]{escape(confidence)}[/bold]")
+
+    if finding.observations:
+        sources = ", ".join(observation.source_tool for observation in finding.observations)
+        lines.append(f"[dim]Corroborated by:[/dim] {escape(sources)}")
 
     if finding.cve_ids:
         lines.append(f"[dim]CVEs:[/dim]   [cyan]{escape(', '.join(finding.cve_ids))}[/cyan]")

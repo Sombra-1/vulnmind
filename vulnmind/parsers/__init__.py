@@ -5,7 +5,7 @@ This module is the front door to all parsing.
 The load_files() function is the only thing cli.py needs to call.
 
 How auto-detection works:
-  1. Read the first 200 bytes of each file (the "content preview")
+  1. Read the first 4096 characters of each file (the "content preview")
   2. Ask each registered parser: can_parse(path, preview)?
   3. The first parser that says yes parses the full file
   4. Deduplicate findings across files using Finding.id
@@ -29,6 +29,7 @@ from pathlib import Path
 from vulnmind.parsers.base import ParseError
 from vulnmind.parsers.nmap import NmapParser
 from vulnmind.parsers.nuclei import NucleiParser
+from vulnmind.parsers.nessus import NessusParser
 from vulnmind.parsers.nikto import NiktoParser
 from vulnmind.parsers.metasploit import MetasploitParser
 
@@ -36,6 +37,7 @@ from vulnmind.parsers.metasploit import MetasploitParser
 # If two parsers both claim can_parse() = True, the first one wins.
 # Put more specific parsers before more general ones.
 REGISTERED_PARSERS = [
+    NessusParser(),
     NucleiParser(),
     NmapParser(),
     NiktoParser(),
@@ -67,7 +69,7 @@ def detect_and_parse(file_path: Path) -> list:
             return parser.parse(file_path, content)
 
     # No parser matched — give the user a helpful error message
-    supported = "nmap XML (-oX), nmap text (-oN), Nikto text, Metasploit console logs, Nuclei JSONL"
+    supported = "nmap XML (-oX), nmap text (-oN), Nikto text, Metasploit console logs, Nuclei JSONL, Nessus XML"
     raise ParseError(
         f"Could not detect file format for '{file_path.name}'.\n"
         f"Supported formats: {supported}.\n"
@@ -75,7 +77,7 @@ def detect_and_parse(file_path: Path) -> list:
     )
 
 
-def load_files(file_paths: list) -> list:
+def load_files(file_paths: list, *, preserve_evidence: bool = False) -> list:
     """
     Parse multiple files and return deduplicated findings.
 
@@ -97,8 +99,11 @@ def load_files(file_paths: list) -> list:
     for path in file_paths:
         findings = detect_and_parse(path)
         for finding in findings:
-            if finding.id not in seen_ids:
+            key = (finding.source_tool, finding.id)
+            if preserve_evidence:
+                key += (finding.source_file, finding.raw_evidence)
+            if key not in seen_ids:
                 all_findings.append(finding)
-                seen_ids.add(finding.id)
+                seen_ids.add(key)
 
     return all_findings
