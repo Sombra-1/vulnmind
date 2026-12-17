@@ -8,7 +8,7 @@ How auto-detection works:
   1. Read the first 4096 characters of each file (the "content preview")
   2. Ask each registered parser: can_parse(path, preview)?
   3. The first parser that says yes parses the full file
-  4. Deduplicate findings across files using Finding.id
+  4. Deduplicate findings across files by scanner and finding ID
 
 Why content-signature detection instead of file extensions?
   On Kali and Parrot, it's common to:
@@ -24,6 +24,8 @@ Adding a new parser:
   That's the entire integration. Nothing else changes.
 """
 
+from codecs import BOM_UTF16_BE, BOM_UTF16_LE, BOM_UTF32_BE, BOM_UTF32_LE
+from io import TextIOWrapper
 from pathlib import Path
 
 from vulnmind.parsers.base import ParseError
@@ -59,9 +61,18 @@ def detect_and_parse(file_path: Path) -> list:
         ParseError: if no parser recognises the file format
         OSError: if the file can't be read
     """
-    # Read file content. Use errors='replace' to handle non-UTF8 bytes
-    # (some nmap output can contain binary data in service version strings)
-    content = file_path.read_text(encoding="utf-8", errors="replace")
+    # Honor Unicode byte order marks before detecting the scanner format.
+    with file_path.open("rb") as scan:
+        start = scan.peek(4)
+        if start.startswith((BOM_UTF32_BE, BOM_UTF32_LE)):
+            encoding = "utf-32"
+        elif start.startswith((BOM_UTF16_BE, BOM_UTF16_LE)):
+            encoding = "utf-16"
+        else:
+            encoding = "utf-8-sig"
+        # Some scanners include non-text bytes in service version strings.
+        with TextIOWrapper(scan, encoding=encoding, errors="replace") as reader:
+            content = reader.read()
     content_preview = content[:4096]
 
     for parser in REGISTERED_PARSERS:
@@ -89,6 +100,7 @@ def load_files(file_paths: list, *, preserve_evidence: bool = False) -> list:
 
     Args:
         file_paths: List of Path objects to parse
+        preserve_evidence: Keep distinct observations across input files for cross-tool correlation.
 
     Returns:
         List[Finding] deduplicated across all input files
@@ -97,11 +109,12 @@ def load_files(file_paths: list, *, preserve_evidence: bool = False) -> list:
     seen_ids = set()
 
     for path in file_paths:
+        source = path.resolve() if preserve_evidence else None
         findings = detect_and_parse(path)
         for finding in findings:
             key = (finding.source_tool, finding.id)
             if preserve_evidence:
-                key += (finding.source_file, finding.raw_evidence)
+                key += (source, finding.raw_evidence)
             if key not in seen_ids:
                 all_findings.append(finding)
                 seen_ids.add(key)

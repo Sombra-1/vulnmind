@@ -36,7 +36,7 @@ class NessusParser(BaseParser):
 
         ns = root.tag[:-len(_ROOT)]
         findings = []
-        seen = {}
+        seen_ids = set()
         timestamp = make_timestamp()
         for host_node in root.findall(f"{ns}Report/{ns}ReportHost"):
             host = _host_name(host_node, ns)
@@ -44,18 +44,9 @@ class NessusParser(BaseParser):
                 continue
             for item in host_node.findall(f"{ns}ReportItem"):
                 finding = _parse_item(item, host, ns, file_path, timestamp)
-                if finding is None:
+                if finding is None or finding.id in seen_ids:
                     continue
-                # Several instances of one plugin can report different evidence.
-                # Keep their contents and preserve the normal ID for the first.
-                item.tail = None
-                signature = ET.tostring(item, encoding="unicode")
-                variants = seen.setdefault(finding.id, set())
-                if signature in variants:
-                    continue
-                if variants:
-                    finding.id = make_finding_id(host, finding.port, f"{finding.id}:{signature}")
-                variants.add(signature)
+                seen_ids.add(finding.id)
                 findings.append(finding)
         return findings
 
@@ -96,20 +87,29 @@ def _parse_item(item: ET.Element, host: str, ns: str, path: Path, timestamp: str
             if _CVE.fullmatch(token):
                 cves.append(token.upper())
 
-    description = (item.findtext(f"{ns}description") or "").strip()
     synopsis = (item.findtext(f"{ns}synopsis") or "").strip()
+    description = (item.findtext(f"{ns}description") or "").strip() or synopsis or title
     output = [node.text for node in item.findall(f"{ns}plugin_output") if node.text]
     evidence = [f"Nessus plugin ID: {plugin_id}"] if plugin_id else []
-    evidence.extend(output or [synopsis or description or title])
+    evidence.extend(output or [synopsis or description])
+    raw_evidence = "\n".join(evidence)
+    cve_ids = list(dict.fromkeys(cves))
+    cvss_score = _cvss(item, ns)
+    remediation = (item.findtext(f"{ns}solution") or "").strip() or None
+    # One plugin can report distinct observations for a service in multiple files.
+    observation = (
+        plugin_id, protocol, service, title, description, raw_evidence,
+        cve_ids, cvss_score, priority, remediation,
+    )
     return Finding(
-        id=make_finding_id(host, port or None, f"nessus:{protocol}:{plugin_id or title}"),
+        id=make_finding_id(host, port or None, f"nessus:{observation!r}"),
         source_tool="nessus", source_file=str(path), timestamp=timestamp,
         host=host, port=port or None, protocol=protocol or None, service=service or None,
-        title=title, description=description or synopsis or title, raw_evidence="\n".join(evidence),
-        cve_ids=list(dict.fromkeys(cves)), cvss_score=_cvss(item, ns),
-        priority=priority, confidence="scanner-reported" if priority or cves else "weak",
+        title=title, description=description, raw_evidence=raw_evidence,
+        cve_ids=cve_ids, cvss_score=cvss_score,
+        priority=priority, confidence="scanner-reported" if priority or cve_ids else "weak",
         priority_reason=f"Nessus reported {priority} severity." if priority else None,
-        remediation=(item.findtext(f"{ns}solution") or "").strip() or None,
+        remediation=remediation,
     )
 
 
