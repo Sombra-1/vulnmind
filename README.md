@@ -204,7 +204,7 @@ Inspect NVD, CISA KEV, ExploitDB, and release-check caches without making reques
 
 ### Updates
 
-Normal text-mode runs make a short GitHub Releases check at most once per day and show a notice when a newer version exists. The check overlaps analysis and waits no more than a brief bounded grace period at the end. JSON and SARIF modes skip release checks. Disable or re-enable automatic checks with `vulnmind config set-update-checks off|on`, or set `VULNMIND_UPDATE_CHECKS=off`. To check or update explicitly:
+Normal text-mode runs check GitHub Releases at most once per day and show a notice when a newer version is available. JSON and SARIF modes skip release checks. Disable or re-enable automatic checks with `vulnmind config set-update-checks off|on`, or set `VULNMIND_UPDATE_CHECKS=off`.
 
 ```bash
 vulnmind update --check-only
@@ -215,13 +215,14 @@ Pip and pipx installations update from the exact SemVer release tag returned by 
 
 #### Verify release downloads
 
-For a checksum-verified installation, download the wheel, source distribution, and `SHA256SUMS` from the [v0.6.2 release](https://github.com/Sombra-1/vulnmind/releases/tag/v0.6.2) into an empty directory. With the GitHub CLI:
+Download the wheel, source distribution, and `SHA256SUMS` from the v0.7.0 release into an empty directory. Verify both archives before installing the wheel. [VulnMind v0.7.0](https://github.com/Sombra-1/vulnmind/releases/tag/v0.7.0)
 
 ```bash
-gh release download v0.6.2 --repo Sombra-1/vulnmind --pattern 'vulnmind-*' --pattern SHA256SUMS
+gh release download v0.7.0 --repo Sombra-1/vulnmind --pattern 'vulnmind-*' --pattern SHA256SUMS
 sha256sum --check SHA256SUMS
-# Continue only if both files report OK. Install into your existing virtualenv:
-python -m pip install ./vulnmind-0.6.2-py3-none-any.whl
+# Install into your existing virtualenv once both checks pass.
+python -m pip install ./vulnmind-0.7.0-py3-none-any.whl
+vulnmind --version
 ```
 
 On macOS, use `shasum -a 256 --check SHA256SUMS`. Checksums apply to the attached wheel and source distribution, not GitHub's automatically generated source archives. They detect damaged or changed downloads; they are not signatures or independent publisher verification. The `vulnmind update` command installs a tag archive and does not verify these asset checksums.
@@ -311,12 +312,12 @@ tools/demo/verify_media.sh
 ```
 vulnmind analyze <files> [OPTIONS]
 
-  --deep            Refresh NVD, CISA KEV, and ExploitDB intelligence
-  --enrich          AI analysis via Groq API (free tier)
-  --report pdf|html    Generate a PDF or standalone HTML report
-  --output PATH       Report filename (defaults to vulnmind_report.pdf or vulnmind_report.html)
-  --format text|json|sarif  Output format (default: text)
-  --deduplicate       Merge matching nmap and Nessus service findings
+  --deep                    Refresh NVD, CISA KEV, and ExploitDB intelligence
+  --enrich                  AI analysis via Groq API (free tier)
+  --report pdf|html         Generate a PDF or standalone HTML report
+  --output PATH             Report filename (defaults to vulnmind_report.pdf or vulnmind_report.html)
+  --format text|json|sarif   Output format (default: text)
+  --deduplicate             Merge matching nmap and Nessus service findings
 
 vulnmind scan <target> [OPTIONS]          # new in v0.4.0 — runs nmap for you
 
@@ -355,7 +356,7 @@ class MyParser(BaseParser):
         ...
 ```
 
-Supported tools wanted: OpenVAS, Burp Suite, Nessus.
+Candidate formats include OpenVAS and Burp Suite exports.
 
 ---
 
@@ -395,7 +396,7 @@ The output records the source, revision, timestamp, SHA-256, and missing paths. 
 
 ### Release integrity
 
-Published wheels and source distributions include `SHA256SUMS`. Source distributions also include the regression tests, sample inputs, and developer verification tools. Local notes, credentials, and runtime caches are excluded. Checksums detect altered downloads; they do not authenticate the publisher. Signed attestations remain an evaluated follow-up: the updater continues to install exact release-tag archives and does not claim signature or attestation verification. Failed updates report failure and manual recovery instructions; there is no automatic rollback.
+GitHub Releases provides `SHA256SUMS` alongside the wheel and source distribution. The source distribution includes regression tests, sample inputs, and developer verification tools. `vulnmind update` installs the exact release-tag archive and prints manual recovery instructions if installation fails.
 
 ## Planned updates
 
@@ -412,6 +413,7 @@ These are evaluation priorities, not committed release dates. Matching accuracy,
 
 - Added Nessus v2 XML import, standalone HTML reports, and SARIF 2.1.0 output.
 - Added opt-in nmap and Nessus deduplication with original scanner records.
+- Preserved different Nessus observations across reports, accepted UTF-16 exports with a byte order mark, and resolved symlink aliases during deduplication.
 - Prevented report output from overwriting an input scan.
 - Handled malformed Unicode in Nuclei JSONL and corrected priority attribution when NVD data is unavailable or its score differs from the scanner score.
 
