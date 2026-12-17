@@ -329,3 +329,12 @@ def test_enrich_with_nvd_rate_limits_only_network_fetches(monkeypatch):
 
     assert fetched == ["CVE-2024-0001", "CVE-2024-0002"]
     assert sleeps == [6.5]
+
+
+def test_nvd_keeps_scanner_cvss_from_attributing_priority_to_failed_or_lower_lookup():
+    finding = make_finding(cve_ids=["CVE-2024-0001"], cvss_score=9.8, priority="low")
+    assert nvd._apply_to_finding(finding, {}) is finding
+    enriched = nvd._apply_to_finding(finding, {"CVE-2024-0001": {"found": True, "cvss_score": 7.0}})
+    assert enriched.cvss_score == 9.8
+    assert enriched.priority == "high"
+    assert "7.0" in enriched.priority_reason

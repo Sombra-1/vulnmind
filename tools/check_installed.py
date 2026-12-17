@@ -1,6 +1,6 @@
 """Exercise a non-editable installation from outside the source checkout.
 
-Usage: /path/to/venv/bin/python tools/check_installed.py tests --version 0.6.2
+Usage: /path/to/venv/bin/python tools/check_installed.py tests --version 0.7.0
 """
 
 import argparse
@@ -37,7 +37,7 @@ def main():
         for fixture, expected_count in (
             ("sample_nmap.xml", 5), ("sample_nmap.txt", 4),
             ("sample_nuclei.jsonl", 3), ("sample_nikto.txt", 8),
-            ("sample_metasploit.txt", 5),
+            ("sample_metasploit.txt", 5), ("sample_nessus.nessus", 2),
         ):
             payload = json.loads(run("analyze", str(fixtures / fixture), "--format", "json"))
             assert len(payload) == expected_count, (fixture, len(payload))
@@ -58,7 +58,15 @@ def main():
                                  "--report", "pdf", "--output", str(pdf)))
         assert len(payload) == 5
         assert pdf.read_bytes().startswith(b"%PDF-")
-        print(f"VulnMind {args.version}: installed CLI, bundled KB, JSON and PDF smoke checks passed")
+        html = Path(directory) / "report.html"
+        sarif = json.loads(run("analyze", str(fixtures / "sample_nessus.nessus"), "--format", "sarif",
+                               "--report", "html", "--output", str(html)))
+        assert sarif["version"] == "2.1.0"
+        run_data, = sarif["runs"]
+        assert len(run_data["results"]) == 2
+        assert run_data["results"][0]["ruleId"] == "CVE-2099-1234"
+        assert "Observed value: 1 &lt; 2" in html.read_text(encoding="utf-8")
+        print(f"VulnMind {args.version}: installed CLI, bundled KB, JSON, SARIF, PDF and HTML checks passed")
 
 
 if __name__ == "__main__":

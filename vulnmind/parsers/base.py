@@ -43,7 +43,7 @@ class Finding:
     so we skip the duplicate when building the results list."""
 
     source_tool: str
-    """Which tool produced this: 'nmap', 'nuclei', 'nikto', 'metasploit'"""
+    """Which tool produced this: 'nmap', 'nuclei', 'nikto', 'metasploit', 'nessus'"""
 
     source_file: str
     """Absolute path to the file this came from"""
@@ -148,6 +148,10 @@ class Finding:
     """Concrete fix/remediation advice for this finding."""
 
 
+    observations: tuple["Finding", ...] = ()
+    """Original scanner observations for an opt-in cross-tool merge."""
+
+
 def make_finding_id(host: str, port: Optional[int], title: str) -> str:
     """Generate a short, deterministic ID for a finding.
 
@@ -208,7 +212,7 @@ class BaseParser(ABC):
 
         Args:
             file_path: Path to the file (use for extension hints if needed)
-            content_preview: First 200 bytes of the file as a string.
+            content_preview: First 4096 characters of the file.
                              Use this for content-signature detection.
                              Do NOT rely on file_path.suffix alone — users
                              rename files and extensions are unreliable on Kali.

@@ -1,9 +1,9 @@
 include LICENSE README.md requirements.txt dev-requirements.txt
 recursive-include vulnmind *.py *.json
-recursive-include tests *.py *.txt *.xml *.jsonl *.json
+recursive-include tests *.py *.txt *.xml *.jsonl *.json *.nessus
 include tools/check_artifacts.py tools/check_installed.py tools/validate_modules.py tools/module-validation.json
 recursive-include packaging PKGBUILD control
-exclude CLAUDE.md
+global-exclude CLAUDE.md AGENTS.md
 prune output
 prune .venv
 prune build

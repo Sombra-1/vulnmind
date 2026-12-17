@@ -353,11 +353,15 @@ def _build_finding_section(finding, styles: dict) -> list:
             fp_text += f" — {finding.false_positive_reason}"
         elements.append(Paragraph(safe_text(fp_text), styles["body"]))
 
-    # Evidence
     elements.append(Spacer(1, 0.1 * inch))
     elements.append(Paragraph("Raw Evidence", styles["h2"]))
-    evidence = finding.raw_evidence[:600] + ("…" if len(finding.raw_evidence) > 600 else "")
-    elements.append(Paragraph(safe_text(evidence), styles["evidence"]))
+    for observation in finding.observations or (finding,):
+        if finding.observations:
+            source = f"{observation.source_tool} · {Path(observation.source_file).name}"
+            elements.append(Paragraph(safe_text(source), styles["meta_field"]))
+        raw = observation.raw_evidence
+        evidence = raw[:600] + ("…" if len(raw) > 600 else "")
+        elements.append(Paragraph(safe_text(evidence), styles["evidence"]))
 
     return elements
 

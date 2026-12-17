@@ -54,8 +54,12 @@ def match_finding(finding) -> object:
 
     Returns an enriched copy of the finding, or the original if no match.
     """
-    knowledge = _load_knowledge()
     initial_confidence = _initial_confidence(finding)
+    # Nessus imports carry plugin-owned severity, CVEs, and remediation.
+    if finding.source_tool == "nessus":
+        return replace(finding, confidence=initial_confidence)
+
+    knowledge = _load_knowledge()
 
     # A dedicated NSE vulnerability check that explicitly returned negative or
     # inconclusive evidence outranks version-only inference. Keep the open-port

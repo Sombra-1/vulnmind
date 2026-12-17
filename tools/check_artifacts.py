@@ -25,7 +25,7 @@ def main():
         prefix = f"vulnmind-{args.version}/"
         source_names = {name.removeprefix(prefix) for name in archive.getnames()}
         for path in (root / "tests").rglob("*"):
-            if path.is_file() and path.suffix in {".py", ".txt", ".xml", ".jsonl", ".json"} and "__pycache__" not in path.parts:
+            if path.is_file() and path.suffix in {".py", ".txt", ".xml", ".jsonl", ".json", ".nessus"} and "__pycache__" not in path.parts:
                 assert path.relative_to(root).as_posix() in source_names, f"missing source fixture: {path.name}"
         for name in ("tools/check_installed.py", "tools/check_artifacts.py", "tools/validate_modules.py", "tools/module-validation.json"):
             assert name in source_names, f"missing developer tool: {name}"

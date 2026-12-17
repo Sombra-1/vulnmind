@@ -33,6 +33,7 @@ Thumbs.db
 
 # VulnMind — never commit real scan files or config
 *.xml
+*.nessus
 *.nmap
 *.gnmap
 *.pdf
@@ -41,6 +42,7 @@ vulnmind_report.*
 
 # Allow the bundled test samples
 !tests/sample_nmap.xml
+!tests/sample_nessus.nessus
 
 # Config + runtime caches (API keys, NVD CVE cache, update checker state)
 .vulnmind/

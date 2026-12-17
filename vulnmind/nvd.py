@@ -279,11 +279,7 @@ def _apply_to_finding(finding, cve_data: dict):
         return finding
 
     current_score = finding.cvss_score
-    max_score: Optional[float] = (
-        float(current_score)
-        if _valid_cvss_score(current_score)
-        else None
-    )
+    nvd_score: Optional[float] = None
 
     for cve_id in finding.cve_ids:
         if not isinstance(cve_id, str):
@@ -293,23 +289,23 @@ def _apply_to_finding(finding, cve_data: dict):
         if not isinstance(data, dict) or data.get("found") is not True:
             continue
         score = data.get("cvss_score")
-        if _valid_cvss_score(score):
-            if max_score is None or score > max_score:
-                max_score = float(score)
+        if _valid_cvss_score(score) and (nvd_score is None or score > nvd_score):
+            nvd_score = float(score)
 
-    if max_score is None:
+    if nvd_score is None:
         return finding
+    max_score = max(current_score, nvd_score) if _valid_cvss_score(current_score) else nvd_score
 
     # Lift priority if NVD score suggests a more severe rating than the
     # current one (e.g. no priority → medium, or low → critical).
-    priority_from_score = _priority_from_score(max_score)
+    priority_from_score = _priority_from_score(nvd_score)
     new_priority = _lift_priority(finding.priority, priority_from_score)
 
     # If priority changed, add a reason
     priority_reason = finding.priority_reason
     if new_priority != finding.priority:
         priority_reason = (
-            f"Elevated by NVD: highest associated CVSS is {max_score:.1f}"
+            f"Elevated by NVD: highest NVD CVSS is {nvd_score:.1f}"
             f" ({priority_from_score})."
         )
 
